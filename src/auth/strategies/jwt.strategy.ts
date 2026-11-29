@@ -1,3 +1,4 @@
+
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
@@ -23,15 +24,22 @@ export class JwtStrategy extends PassportStrategy(
     super({
       jwtFromRequest:
         ExtractJwt.fromAuthHeaderAsBearerToken(),
+
       ignoreExpiration: false,
+
       secretOrKey: config.getOrThrow<string>(
         'JWT_ACCESS_SECRET',
       ),
+
       algorithms: ['HS256'],
     });
   }
 
   async validate(payload: JwtPayload) {
+    if (!payload.sub || !payload.email || !payload.role) {
+      throw new Error('Invalid JWT payload');
+    }
+
     return {
       userId: payload.sub,
       email: payload.email,

@@ -1,41 +1,39 @@
-
 import {
+  Body,
   Controller,
   Get,
-  Post,
-  Patch,
-  Delete,
-  Body,
   Param,
+  Patch,
+  Post,
   Req,
-  Query,
   UseGuards,
-  NotFoundException,
 } from '@nestjs/common';
 
 import { Request } from 'express';
 
-import { EventsService } from './events.service.js';
-
-import { CreateEventDto } from './dto/create-event.dto.js';
-import { UpdateEventDto } from './dto/update-event.dto.js';
-import { FindEventsQueryDto } from './dto/find-events-query.dto.js';
-import { CreateSessionDto } from './dto/create-session.dto.js';
-import { UpdateSessionDto } from './dto/update-session.dto.js';
-
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
+
+import { Roles } from '../common/decorators/roles.decorator.js';
+import { Role } from '../common/enums/role.enum.js';
+
 import { RolesGuard } from '../common/guards/roles.guard.js';
 import { EventPolicyGuard } from '../common/guards/event-policy.guard.js';
 
-import { Roles } from '../common/decorators/roles.decorator.js';
 import { CheckEventPolicy } from '../common/decorators/event-policy.decorator.js';
 
-import { Role } from '../common/enums/role.enum.js';
-import { AuthUser } from '../common/interfaces/auth-user.interface.js';
+import type {
+  AuthUser,
+  CreateEventInput,
+  UpdateEventInput,
+  UpdateSessionInput,
+  EventSession,
+} from './events.types.js';
 
-type AuthenticatedRequest = Request & {
+import { EventsService } from './events.service.js';
+
+interface AuthenticatedRequest extends Request {
   user: AuthUser;
-};
+}
 
 @Controller('events')
 export class EventsController {
@@ -43,174 +41,120 @@ export class EventsController {
     private readonly eventsService: EventsService,
   ) {}
 
-  // PUBLIC: GET PUBLISHED EVENTS
+  // GET ALL EVENTS
+
+  // GET /api/events
+
   @Get()
-  findAll(@Query() query: FindEventsQueryDto) {
-    return this.eventsService.findAll({
-      ...query,
-      isPublished: true,
-    });
-  }
-
-  // ORGANIZER / ADMIN: GET OWN EVENTS
-  @Get('my-events')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.ORGANIZER, Role.ADMIN)
-  getMyEvents(@Req() req: AuthenticatedRequest) {
-    if (req.user.role === Role.ADMIN) {
-      return this.eventsService.findAll({
-        page: 1,
-        limit: 100,
-      });
-    }
-
-    return this.eventsService.findMyEvents(
-      req.user.userId,
-    );
-  }
-
-  // ADMIN: GET ALL EVENTS
-  @Get('manage/all')
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.ADMIN)
-  getAllEventsForAdmin(
-    @Query() query: FindEventsQueryDto,
+  @UseGuards(JwtAuthGuard)
+  getEvents(
+    @Req() req: AuthenticatedRequest,
   ) {
-    return this.eventsService.findAll({
-      ...query,
-      isPublished: undefined,
-    });
+    return this.eventsService.findAll(
+      req.user,
+    );
   }
 
   // CREATE EVENT
+
+  // POST /api/events
+
   @Post()
   @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles(Role.ORGANIZER, Role.ADMIN)
-  create(
-    @Body() dto: CreateEventDto,
+  @Roles(Role.ADMIN, Role.ORGANIZER)
+  createEvent(
     @Req() req: AuthenticatedRequest,
+    @Body() body: CreateEventInput,
   ) {
-    return this.eventsService.create(
-      dto,
-      req.user.userId,
+    return this.eventsService.createEvent(
+      req.user,
+      body,
     );
-  }
-
-  // GET ONE PUBLISHED EVENT
-  @Get(':id')
-  getEvent(@Param('id') id: string) {
-    const event = this.eventsService.findOne(id);
-
-    if (!event.isPublished) {
-      throw new NotFoundException('Event not found');
-    }
-
-    return event;
   }
 
   // UPDATE EVENT
+  
+
+  // PATCH /api/events/:id
+
   @Patch(':id')
-  @UseGuards(JwtAuthGuard, EventPolicyGuard)
+  @UseGuards(
+    JwtAuthGuard,
+    EventPolicyGuard,
+  )
   @CheckEventPolicy('update')
   updateEvent(
     @Param('id') id: string,
-    @Body() dto: UpdateEventDto,
     @Req() req: AuthenticatedRequest,
+    @Body() body: UpdateEventInput,
   ) {
-    return this.eventsService.update(
+    return this.eventsService.updateEvent(
       id,
-      dto,
       req.user,
+      body,
     );
   }
 
-  // PUBLISH EVENT
-  @Patch(':id/publish')
-  @UseGuards(JwtAuthGuard, EventPolicyGuard)
-  @CheckEventPolicy('publish')
-  publishEvent(
-    @Param('id') id: string,
-    @Req() req: AuthenticatedRequest,
-  ) {
-    return this.eventsService.publish(
-      id,
-      req.user,
-    );
-  }
+  // GET EVENT SESSIONS
 
-  // DELETE EVENT
-  @Delete(':id')
-  @UseGuards(JwtAuthGuard, EventPolicyGuard)
-  @CheckEventPolicy('delete')
-  deleteEvent(
-    @Param('id') id: string,
-    @Req() req: AuthenticatedRequest,
-  ) {
-    return this.eventsService.remove(
-      id,
-      req.user,
-    );
-  }
+  // GET /api/events/:id/sessions
 
-  // GET SESSIONS FOR A PUBLISHED EVENT
   @Get(':id/sessions')
-  getSessions(@Param('id') id: string) {
-    const event = this.eventsService.findOne(id);
-
-    if (!event.isPublished) {
-      throw new NotFoundException('Event not found');
-    }
-
-    return this.eventsService.findSessions(id);
+  @UseGuards(JwtAuthGuard)
+  getEventSessions(
+    @Param('id') id: string,
+    @Req() req: AuthenticatedRequest,
+  ) {
+    return this.eventsService.findSessionsByEvent(
+      id,
+      req.user,
+    );
   }
 
   // CREATE SESSION
+
+  // POST /api/events/:id/sessions
+
   @Post(':id/sessions')
-  @UseGuards(JwtAuthGuard, EventPolicyGuard)
+  @UseGuards(
+    JwtAuthGuard,
+    EventPolicyGuard,
+  )
   @CheckEventPolicy('update')
   createSession(
-    @Param('id') eventId: string,
-    @Body() dto: CreateSessionDto,
+    @Param('id') id: string,
     @Req() req: AuthenticatedRequest,
+    @Body()
+    body: Omit<EventSession, 'id' | 'eventId'>,
   ) {
     return this.eventsService.createSession(
-      eventId,
-      dto,
+      id,
       req.user,
+      body,
     );
   }
 
   // UPDATE SESSION
+
+  // PATCH /api/events/:id/sessions/:sessionId
+
   @Patch(':id/sessions/:sessionId')
-  @UseGuards(JwtAuthGuard, EventPolicyGuard)
-  @CheckEventPolicy('update')
+  @UseGuards(
+    JwtAuthGuard,
+    EventPolicyGuard,
+  )
+  @CheckEventPolicy('update-session')
   updateSession(
-    @Param('id') eventId: string,
+    @Param('id') id: string,
     @Param('sessionId') sessionId: string,
-    @Body() dto: UpdateSessionDto,
     @Req() req: AuthenticatedRequest,
+    @Body() body: UpdateSessionInput,
   ) {
     return this.eventsService.updateSession(
-      eventId,
-      sessionId,
-      dto,
-      req.user,
-    );
-  }
-
-  // DELETE SESSION
-  @Delete(':id/sessions/:sessionId')
-  @UseGuards(JwtAuthGuard, EventPolicyGuard)
-  @CheckEventPolicy('delete')
-  deleteSession(
-    @Param('id') eventId: string,
-    @Param('sessionId') sessionId: string,
-    @Req() req: AuthenticatedRequest,
-  ) {
-    return this.eventsService.removeSession(
-      eventId,
+      id,
       sessionId,
       req.user,
+      body,
     );
   }
 }

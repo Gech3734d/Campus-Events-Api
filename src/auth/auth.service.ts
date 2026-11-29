@@ -15,6 +15,7 @@ import {
 
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
+import { Role } from '../common/enums/role.enum.js';
 
 @Injectable()
 export class AuthService {
@@ -24,31 +25,34 @@ export class AuthService {
     private readonly config: ConfigService,
   ) {}
 
+  // REGISTER
   async register(dto: RegisterDto) {
-    const existingUser = await this.users.findByEmail(
-      dto.email,
+  const existingUser = await this.users.findByEmail(
+    dto.email,
+  );
+
+  if (existingUser) {
+    throw new ConflictException(
+      'Email already registered',
     );
-
-    if (existingUser) {
-      throw new ConflictException(
-        'Email already registered',
-      );
-    }
-
-    const passwordHash = await argon2.hash(dto.password);
-
-    const user = await this.users.create({
-      email: dto.email,
-      passwordHash,
-    });
-
-    return {
-      id: user.id,
-      email: user.email,
-      role: user.role,
-    };
   }
 
+  const passwordHash = await argon2.hash(dto.password);
+
+  // Role is assigned inside UsersService.create()
+  const user = await this.users.create({
+    email: dto.email,
+    passwordHash,
+  });
+
+  return {
+    id: user.id,
+    email: user.email,
+    role: user.role,
+  };
+}
+
+  // LOGIN
   async login(dto: LoginDto) {
     const user = await this.users.findByEmail(dto.email);
 
@@ -68,6 +72,7 @@ export class AuthService {
     return this.issueTokens(user);
   }
 
+  // GENERATE ACCESS AND REFRESH TOKENS
   private async issueTokens(user: User) {
     const accessPayload = {
       sub: user.id,
@@ -108,6 +113,7 @@ export class AuthService {
     };
   }
 
+  // REFRESH TOKEN
   async refresh(presentedToken: string) {
     try {
       const payload =
@@ -150,6 +156,7 @@ export class AuthService {
     }
   }
 
+  // LOGOUT
   async logout(userId: string) {
     await this.users.setRefreshHash(userId, null);
 

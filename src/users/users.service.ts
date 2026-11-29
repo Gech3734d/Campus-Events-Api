@@ -1,8 +1,9 @@
+
 import {
   Injectable,
   NotFoundException,
-  OnModuleInit,
 } from '@nestjs/common';
+
 import * as argon2 from 'argon2';
 import { Role } from '../common/enums/role.enum.js';
 
@@ -15,12 +16,14 @@ export interface User {
 }
 
 @Injectable()
-export class UsersService implements OnModuleInit {
+export class UsersService {
   private users: User[] = [];
   private nextId = 31;
 
   async onModuleInit(): Promise<void> {
-    const passwordHash = await argon2.hash('Password123!');
+    const passwordHash = await argon2.hash(
+      'Password123!',
+    );
 
     const demoUsers: User[] = [
       {
@@ -56,14 +59,24 @@ export class UsersService implements OnModuleInit {
     this.users = demoUsers;
   }
 
-  async findByEmail(email: string): Promise<User | undefined> {
-    return this.users.find((user) => user.email === email);
+  async findByEmail(
+    email: string,
+  ): Promise<User | undefined> {
+    return this.users.find(
+      (user) => user.email === email,
+    );
   }
 
-  async findById(id: string): Promise<User | undefined> {
-    return this.users.find((user) => user.id === id);
+  async findById(
+    id: string,
+  ): Promise<User | undefined> {
+    return this.users.find(
+      (user) => user.id === id,
+    );
   }
 
+  // Public registration always creates STUDENT.
+  // Role is never accepted from the client.
   async create(data: {
     email: string;
     passwordHash: string;
@@ -77,6 +90,7 @@ export class UsersService implements OnModuleInit {
     };
 
     this.users.push(user);
+
     return user;
   }
 
@@ -92,15 +106,19 @@ export class UsersService implements OnModuleInit {
   }
 
   findAll() {
-    return this.users.map(({ id, email, role }) => ({
-      id,
-      email,
-      role,
-    }));
+    return this.users.map(
+      ({ id, email, role }) => ({
+        id,
+        email,
+        role,
+      }),
+    );
   }
 
   findOne(id: string) {
-    const user = this.users.find((item) => item.id === id);
+    const user = this.users.find(
+      (item) => item.id === id,
+    );
 
     if (!user) {
       throw new NotFoundException('User not found');

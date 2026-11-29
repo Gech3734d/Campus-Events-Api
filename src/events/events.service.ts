@@ -1,515 +1,284 @@
-
 import {
   Injectable,
   NotFoundException,
   ForbiddenException,
-  BadRequestException,
 } from '@nestjs/common';
 
-import { randomUUID } from 'crypto';
-
 import {
-  EventResource,
-  EventPolicy,
-} from './policies/event.policy.js';
+  AuthUser,
+  Event,
+  EventSession,
+  CreateEventInput,
+  UpdateEventInput,
+  UpdateSessionInput,
+} from './events.types.js';
 
-import { CreateEventDto } from './dto/create-event.dto.js';
-import { UpdateEventDto } from './dto/update-event.dto.js';
-import { FindEventsQueryDto } from './dto/find-events-query.dto.js';
-
-import { CreateSessionDto } from './dto/create-session.dto.js';
-import { UpdateSessionDto } from './dto/update-session.dto.js';
-
-import { AuthUser } from '../common/interfaces/auth-user.interface.js';
+import { EventPolicy } from './policies/event.policy.js';
 import { Role } from '../common/enums/role.enum.js';
-
-// ==========================================
-// EVENT INTERFACE
-// ==========================================
-
-export interface Event extends EventResource {
-  description: string;
-  location: string;
-  eventDate: string;
-  category: string;
-}
-
-// ==========================================
-// SESSION INTERFACE
-// ==========================================
-
-export interface Session {
-  id: string;
-  eventId: string;
-  title: string;
-  startsAt: string;
-  endsAt: string;
-  room: string;
-}
-
-// ==========================================
-// EVENTS SERVICE
-// ==========================================
 
 @Injectable()
 export class EventsService {
-  constructor(
-    private readonly eventPolicy: EventPolicy,
-  ) {}
-
-  // ========================================
-  // IN-MEMORY EVENTS STORAGE
-  // ========================================
-
-  private events: Event[] = [
+  private readonly events: Event[] = [
     {
       id: 'evt-101',
       title: 'Robotics Showcase',
-      description: 'Learn modern web development.',
+      description: 'A robotics exhibition',
       location: 'Main Campus',
-      eventDate: '2026-12-04T09:00:00.000Z',
-      category: 'technology',
+      eventDate: '2026-12-10',
+      category: 'Technology',
       isPublished: true,
       createdBy: 'user-10',
     },
     {
       id: 'evt-102',
       title: 'Student Art Exhibition',
-      description: 'Business and entrepreneurship.',
-      location: 'Business Block',
-      eventDate: '2026-12-10T10:00:00.000Z',
-      category: 'business',
+      description: 'Student artwork exhibition',
+      location: 'Art Building',
+      eventDate: '2026-12-15',
+      category: 'Art',
       isPublished: true,
       createdBy: 'user-20',
-    },
-    {
-      id: 'evt-103',
-      title: 'Programming Competition',
-      description: 'Coding competition for students.',
-      location: 'Engineering Block',
-      eventDate: '2026-12-15T08:00:00.000Z',
-      category: 'technology',
-      isPublished: true,
-      createdBy: 'user-20',
-    },
-    {
-      id: 'evt-104',
-      title: 'Cultural Festival',
-      description: 'Celebrate different cultures.',
-      location: 'Main Campus',
-      eventDate: '2026-12-20T09:00:00.000Z',
-      category: 'culture',
-      isPublished: false,
-      createdBy: 'user-20',
-    },
-    {
-      id: 'evt-105',
-      title: 'Graduation Ceremony',
-      description: 'Annual graduation event.',
-      location: 'Main Hall',
-      eventDate: '2026-10-15T09:00:00.000Z',
-      category: 'education',
-      isPublished: true,
-      createdBy: 'user-10',
     },
   ];
 
-  // ========================================
-  // IN-MEMORY SESSIONS STORAGE
-  // ========================================
-
-  private sessions: Session[] = [
+  private readonly sessions: EventSession[] = [
     {
-      id: 'ses-201',
+      id: 'ses-101',
       eventId: 'evt-101',
-      title: 'Introduction to NestJS',
-      startsAt: '2026-12-04T09:00:00.000Z',
-      endsAt: '2026-12-04T10:00:00.000Z',
-      room: 'Room 101',
+      title: 'Introduction to Robotics',
+      startsAt: '09:00',
+      endsAt: '10:00',
+      room: 'Room A',
     },
     {
-      id: 'ses-202',
+      id: 'ses-102',
       eventId: 'evt-101',
-      title: 'Building REST APIs',
-      startsAt: '2026-12-04T10:00:00.000Z',
-      endsAt: '2026-12-04T11:00:00.000Z',
-      room: 'Room 102',
+      title: 'Robot Demonstration',
+      startsAt: '10:30',
+      endsAt: '11:30',
+      room: 'Room B',
     },
     {
-      id: 'ses-203',
+      id: 'ses-103',
       eventId: 'evt-102',
-      title: 'Business Planning',
-      startsAt: '2026-12-10T10:00:00.000Z',
-      endsAt: '2026-12-10T11:00:00.000Z',
-      room: 'Room 201',
-    },
-    {
-      id: 'ses-204',
-      eventId: 'evt-102',
-      title: 'Entrepreneurship',
-      startsAt: '2026-12-10T11:00:00.000Z',
-      endsAt: '2026-12-10T12:00:00.000Z',
-      room: 'Room 202',
+      title: 'Painting Exhibition',
+      startsAt: '09:00',
+      endsAt: '10:00',
+      room: 'Art Room',
     },
   ];
 
-  // ========================================
-  // CHECK EVENT OWNERSHIP
-  // ========================================
+  constructor(
+    private readonly eventPolicy: EventPolicy,
+  ) {}
 
-  private checkEventOwnership(
-    user: AuthUser,
-    event: Event,
-  ): void {
-    // ADMIN can manage every event.
-    if (user.role === Role.ADMIN) {
-      return;
-    }
+  // ==========================================
+  // 1. FIND EVENT BY ID
+  // ==========================================
 
-    // STUDENT cannot modify events.
-    if (user.role === Role.STUDENT) {
-      throw new ForbiddenException(
-        'Students cannot modify events',
-      );
-    }
-
-    // ORGANIZER can manage only their own events.
-    // Return 404 instead of revealing another organizer's event.
-    if (
-      user.role === Role.ORGANIZER &&
-      event.createdBy !== user.userId
-    ) {
-      throw new NotFoundException('Event not found');
-    }
-
-    // Check the event policy.
-    if (!this.eventPolicy.canUpdate(user, event)) {
-      throw new ForbiddenException(
-        'You are not allowed to modify this event',
-      );
-    }
-  }
-
-  // ========================================
-  // VALIDATE SESSION TIME
-  // ========================================
-
-  private validateSessionTime(
-    startsAt: string,
-    endsAt: string,
-  ): void {
-    const start = new Date(startsAt).getTime();
-    const end = new Date(endsAt).getTime();
-
-    if (
-      Number.isNaN(start) ||
-      Number.isNaN(end) ||
-      end <= start
-    ) {
-      throw new BadRequestException(
-        'Session end time must be after start time',
-      );
-    }
-  }
-
-  // ========================================
-  // CREATE EVENT
-  // ========================================
-
-  create(
-    data: CreateEventDto,
-    userId: string,
-  ): Event {
-    const newEvent: Event = {
-      id: randomUUID(),
-      title: data.title,
-      description: data.description,
-      location: data.location,
-      eventDate: data.eventDate,
-      category: data.category,
-
-      // New events are unpublished by default.
-      isPublished: false,
-
-      // Owner comes from the authenticated user.
-      createdBy: userId,
-    };
-
-    this.events.push(newEvent);
-
-    return newEvent;
-  }
-
-  // ========================================
-  // GET ALL EVENTS
-  // FILTER + SORT + PAGINATION
-  // ========================================
-
-  findAll(query: FindEventsQueryDto) {
-    const {
-      category,
-      location,
-      isPublished,
-      sortBy = 'eventDate',
-      order = 'asc',
-    } = query;
-
-    const page = Math.max(
-      1,
-      Number(query.page) || 1,
-    );
-
-    const limit = Math.min(
-      100,
-      Math.max(1, Number(query.limit) || 5),
-    );
-
-    // FILTER EVENTS
-    let result = this.events.filter((event) => {
-      return (
-        (!category ||
-          event.category.toLowerCase() ===
-            category.toLowerCase()) &&
-
-        (!location ||
-          event.location.toLowerCase().includes(
-            location.toLowerCase(),
-          )) &&
-
-        (isPublished === undefined ||
-          event.isPublished === isPublished)
-      );
-    });
-
-    // SORT EVENTS
-    result = [...result].sort((a, b) => {
-      const comparison =
-        sortBy === 'title'
-          ? a.title.localeCompare(b.title)
-          : new Date(a.eventDate).getTime() -
-            new Date(b.eventDate).getTime();
-
-      return order === 'desc'
-        ? -comparison
-        : comparison;
-    });
-
-    // PAGINATION
-    const total = result.length;
-    const offset = (page - 1) * limit;
-
-    const items = result.slice(
-      offset,
-      offset + limit,
-    );
-
-    return {
-      items,
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit),
-    };
-  }
-
-  // ========================================
-  // GET UPCOMING PUBLISHED EVENTS
-  // ========================================
-
-  findUpcoming(): Event[] {
-    const now = new Date();
-
-    return this.events
-      .filter(
-        (event) =>
-          event.isPublished &&
-          new Date(event.eventDate) >= now,
-      )
-      .sort(
-        (a, b) =>
-          new Date(a.eventDate).getTime() -
-          new Date(b.eventDate).getTime(),
-      );
-  }
-
-  // ========================================
-  // FIND EVENT BY ID
-  // Used by EventPolicyGuard
-  // ========================================
-
-  findById(id: string): Event | undefined {
+  findById(eventId: string): Event | undefined {
     return this.events.find(
-      (event) => event.id === id,
+      (event) => event.id === eventId,
     );
   }
 
-  // ========================================
-  // GET ONE EVENT
-  // ========================================
+  // ==========================================
+  // 2. FIND SESSION BY ID
+  // ==========================================
 
-  findOne(id: string): Event {
-    const event = this.findById(id);
+  findSessionById(
+    sessionId: string,
+  ): EventSession | undefined {
+    return this.sessions.find(
+      (session) => session.id === sessionId,
+    );
+  }
+
+  // ==========================================
+  // 3. GET EVENTS BASED ON USER ROLE
+  // ==========================================
+
+  findAll(user: AuthUser): Event[] {
+    // ADMIN can view all events.
+    if (user.role === Role.ADMIN) {
+      return [...this.events];
+    }
+
+    // ORGANIZER can view only owned events.
+    if (user.role === Role.ORGANIZER) {
+      return this.events.filter(
+        (event) => event.createdBy === user.userId,
+      );
+    }
+
+    // STUDENT can view published events only.
+    if (user.role === Role.STUDENT) {
+      return this.events.filter(
+        (event) => event.isPublished,
+      );
+    }
+
+    throw new ForbiddenException(
+      'You cannot view events',
+    );
+  }
+
+  // ==========================================
+  // 4. GET SESSIONS BY EVENT
+  // ==========================================
+
+  findSessionsByEvent(
+    eventId: string,
+    user: AuthUser,
+  ): EventSession[] {
+    const event = this.findById(eventId);
 
     if (!event) {
       throw new NotFoundException('Event not found');
     }
 
-    return event;
-  }
-
-  // ========================================
-  // GET MY EVENTS
-  // ========================================
-
-  findMyEvents(userId: string): Event[] {
-    return this.events.filter(
-      (event) => event.createdBy === userId,
-    );
-  }
-
-  // ========================================
-  // UPDATE EVENT
-  // ========================================
-
-  update(
-    id: string,
-    data: UpdateEventDto,
-    user: AuthUser,
-  ): Event {
-    const event = this.findOne(id);
-
-    this.checkEventOwnership(user, event);
-
-    const updatedEvent: Event = {
-      ...event,
-      ...data,
-
-      // Protected fields cannot be changed by DTO.
-      id: event.id,
-      createdBy: event.createdBy,
-      isPublished: event.isPublished,
-    };
-
-    const index = this.events.findIndex(
-      (item) => item.id === id,
-    );
-
-    this.events[index] = updatedEvent;
-
-    return updatedEvent;
-  }
-
-  // ========================================
-  // PUBLISH EVENT
-  // ========================================
-
-  publish(
-    id: string,
-    user: AuthUser,
-  ): Event {
-    const event = this.findOne(id);
-
-    this.checkEventOwnership(user, event);
-
-    const publishedEvent: Event = {
-      ...event,
-      isPublished: true,
-    };
-
-    const index = this.events.findIndex(
-      (item) => item.id === id,
-    );
-
-    this.events[index] = publishedEvent;
-
-    return publishedEvent;
-  }
-
-  // ========================================
-  // DELETE EVENT
-  // Also deletes its sessions.
-  // ========================================
-
-  remove(
-    id: string,
-    user: AuthUser,
-  ) {
-    const event = this.findOne(id);
-
-    this.checkEventOwnership(user, event);
-
-    this.events = this.events.filter(
-      (item) => item.id !== id,
-    );
-
-    this.sessions = this.sessions.filter(
-      (session) => session.eventId !== id,
-    );
-
-    return {
-      message: 'Event deleted successfully',
-    };
-  }
-
-  // ========================================
-  // GET ALL SESSIONS OF AN EVENT
-  // ========================================
-
-  findSessions(eventId: string): Session[] {
-    // First make sure the parent event exists.
-    this.findOne(eventId);
-
-    return this.sessions.filter(
-      (session) => session.eventId === eventId,
-    );
-  }
-
-  // ========================================
-  // GET ONE SESSION UNDER AN EVENT
-  // ========================================
-
-  findOneSession(
-    eventId: string,
-    sessionId: string,
-  ): Session {
-    this.findOne(eventId);
-
-    const session = this.sessions.find(
-      (item) =>
-        item.id === sessionId &&
-        item.eventId === eventId,
-    );
-
-    if (!session) {
-      throw new NotFoundException(
-        'Session not found',
+    // ADMIN can view sessions under any event.
+    if (user.role === Role.ADMIN) {
+      return this.sessions.filter(
+        (session) => session.eventId === eventId,
       );
     }
 
-    return session;
+    // ORGANIZER can access sessions under own events.
+    if (user.role === Role.ORGANIZER) {
+      if (event.createdBy !== user.userId) {
+        throw new NotFoundException('Event not found');
+      }
+
+      return this.sessions.filter(
+        (session) => session.eventId === eventId,
+      );
+    }
+
+    // STUDENT can view sessions under published events.
+    if (user.role === Role.STUDENT) {
+      if (!event.isPublished) {
+        throw new NotFoundException('Event not found');
+      }
+
+      return this.sessions.filter(
+        (session) => session.eventId === eventId,
+      );
+    }
+
+    throw new ForbiddenException(
+      'You cannot view these sessions',
+    );
   }
 
-  // ========================================
-  // CREATE SESSION
-  // ADMIN or owner ORGANIZER only
-  // ========================================
+  // ==========================================
+  // 5. CREATE EVENT
+  // ==========================================
+
+  createEvent(
+    user: AuthUser,
+    data: CreateEventInput,
+  ): Event {
+    // Only ADMIN and ORGANIZER can create events.
+    if (
+      user.role !== Role.ADMIN &&
+      user.role !== Role.ORGANIZER
+    ) {
+      throw new ForbiddenException(
+        'You cannot create events',
+      );
+    }
+
+    const event: Event = {
+      id: `evt-${Date.now()}-${this.events.length + 1}`,
+      title: data.title,
+      description: data.description,
+      location: data.location,
+      eventDate: data.eventDate,
+      category: data.category,
+      isPublished: data.isPublished ?? false,
+
+      // Never trust owner ID from request body.
+      createdBy: user.userId,
+    };
+
+    this.events.push(event);
+
+    return event;
+  }
+
+  // ==========================================
+  // 6. UPDATE EVENT
+  // ==========================================
+
+  updateEvent(
+    eventId: string,
+    user: AuthUser,
+    data: UpdateEventInput,
+  ): Event {
+    const event = this.findById(eventId);
+
+    if (!event) {
+      throw new NotFoundException('Event not found');
+    }
+
+    // Verify role and ownership.
+    this.eventPolicy.assertCanUpdateEvent(
+      user,
+      event,
+    );
+
+    // Update only allowed properties.
+    if (data.title !== undefined) {
+      event.title = data.title;
+    }
+
+    if (data.description !== undefined) {
+      event.description = data.description;
+    }
+
+    if (data.location !== undefined) {
+      event.location = data.location;
+    }
+
+    if (data.eventDate !== undefined) {
+      event.eventDate = data.eventDate;
+    }
+
+    if (data.category !== undefined) {
+      event.category = data.category;
+    }
+
+    if (data.isPublished !== undefined) {
+      event.isPublished = data.isPublished;
+    }
+
+    return event;
+  }
+
+  // ==========================================
+  // 7. CREATE SESSION
+  // ==========================================
 
   createSession(
     eventId: string,
-    data: CreateSessionDto,
     user: AuthUser,
-  ): Session {
-    const event = this.findOne(eventId);
+    data: Omit<EventSession, 'id' | 'eventId'>,
+  ): EventSession {
+    const event = this.findById(eventId);
 
-    this.checkEventOwnership(user, event);
+    if (!event) {
+      throw new NotFoundException('Event not found');
+    }
 
-    this.validateSessionTime(
-      data.startsAt,
-      data.endsAt,
+    // ADMIN or owning ORGANIZER only.
+    this.eventPolicy.assertCanUpdateEvent(
+      user,
+      event,
     );
 
-    const newSession: Session = {
-      id: randomUUID(),
+    const session: EventSession = {
+      id: `ses-${Date.now()}-${this.sessions.length + 1}`,
       eventId: event.id,
       title: data.title,
       startsAt: data.startsAt,
@@ -517,84 +286,70 @@ export class EventsService {
       room: data.room,
     };
 
-    this.sessions.push(newSession);
+    this.sessions.push(session);
 
-    return newSession;
+    return session;
   }
 
-  // ========================================
-  // UPDATE SESSION
-  // ADMIN or owner ORGANIZER only
-  // ========================================
+  // ==========================================
+  // 8. UPDATE SESSION
+  // ==========================================
 
   updateSession(
     eventId: string,
     sessionId: string,
-    data: UpdateSessionDto,
     user: AuthUser,
-  ): Session {
-    const event = this.findOne(eventId);
+    data: UpdateSessionInput,
+  ): EventSession {
+    // STEP 1: Find parent event.
+    const event = this.findById(eventId);
 
-    this.checkEventOwnership(user, event);
+    if (!event) {
+      throw new NotFoundException(
+        'Event not found',
+      );
+    }
 
-    // This checks both session ID and parent event ID.
-    const session = this.findOneSession(
-      eventId,
-      sessionId,
+    // STEP 2: Find session.
+    const session = this.findSessionById(sessionId);
+
+    if (!session) {
+      throw new NotFoundException(
+        'Session not found',
+      );
+    }
+
+    // STEP 3: Verify session-parent relationship.
+    if (session.eventId !== event.id) {
+      throw new NotFoundException(
+        'Session not found',
+      );
+    }
+
+    // STEP 4: Check authorization.
+    this.eventPolicy.assertCanUpdateSession(
+      user,
+      event,
+      session,
     );
 
-    this.validateSessionTime(
-      data.startsAt ?? session.startsAt,
-      data.endsAt ?? session.endsAt,
-    );
+    // STEP 5: Update allowed fields.
+    if (data.title !== undefined) {
+      session.title = data.title;
+    }
 
-    const updatedSession: Session = {
-      ...session,
-      ...data,
+    if (data.startsAt !== undefined) {
+      session.startsAt = data.startsAt;
+    }
 
-      // These fields must never change.
-      id: session.id,
-      eventId: session.eventId,
-    };
+    if (data.endsAt !== undefined) {
+      session.endsAt = data.endsAt;
+    }
 
-    const index = this.sessions.findIndex(
-      (item) =>
-        item.id === sessionId &&
-        item.eventId === eventId,
-    );
+    if (data.room !== undefined) {
+      session.room = data.room;
+    }
 
-    this.sessions[index] = updatedSession;
-
-    return updatedSession;
-  }
-
-  // ========================================
-  // DELETE SESSION
-  // ADMIN or owner ORGANIZER only
-  // ========================================
-
-  removeSession(
-    eventId: string,
-    sessionId: string,
-    user: AuthUser,
-  ) {
-    const event = this.findOne(eventId);
-
-    this.checkEventOwnership(user, event);
-
-    // Verify the session belongs to this event.
-    this.findOneSession(eventId, sessionId);
-
-    this.sessions = this.sessions.filter(
-      (session) =>
-        !(
-          session.id === sessionId &&
-          session.eventId === eventId
-        ),
-    );
-
-    return {
-      message: 'Session deleted successfully',
-    };
+    return session;
   }
 }

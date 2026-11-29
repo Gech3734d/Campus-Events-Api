@@ -1,3 +1,4 @@
+
 import {
   Body,
   Controller,
@@ -6,6 +7,8 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
+
+import { ApiBearerAuth } from '@nestjs/swagger';
 
 import { AuthService } from './auth.service.js';
 import { JwtAuthGuard } from './guards/jwt-auth.guard.js';
@@ -27,6 +30,7 @@ export class AuthController {
     private readonly authService: AuthService,
   ) {}
 
+  @ApiBearerAuth('bearer')
   @UseGuards(JwtAuthGuard)
   @Get('me')
   getMe(@Req() req: AuthenticatedRequest) {
@@ -51,6 +55,7 @@ export class AuthController {
     return this.authService.refresh(dto.refreshToken);
   }
 
+  @ApiBearerAuth('bearer')
   @UseGuards(JwtAuthGuard)
   @Post('logout')
   logout(@Req() req: AuthenticatedRequest) {

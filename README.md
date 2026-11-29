@@ -133,3 +133,75 @@ Screenshots should show the request URL, response status, and response body.
 The Campus Events API exercise demonstrates how to build and test REST API endpoints using NestJS. It covers routing, query parameters, filtering, sorting, pagination, nested resources, validation, and HTTP status codes.
 
 All 11 assignment test requests returned their expected status codes.
+# Campus Fair API - Resource Level Authorization
+
+## Roles
+
+### ADMIN
+- Can create events.
+- Can view all events.
+- Can update any event.
+- Can delete any event.
+- Can manage sessions for any event.
+
+### ORGANIZER
+- Can create events.
+- Can view their own events.
+- Can update only their own events.
+- Can manage sessions belonging to their events.
+
+### STUDENT
+- Can view published events.
+- Can view sessions under published events.
+- Cannot create, update or delete events.
+- Cannot create, update or delete sessions.
+
+## Resource Ownership
+
+Each event contains a `createdBy` property.
+
+The owner ID is obtained from the authenticated JWT user:
+
+`req.user.userId`
+
+The API never trusts an owner ID supplied in the request body.
+
+## Event Authorization
+
+Endpoint:
+
+PATCH /api/events/:id
+
+The EventPolicy checks:
+- ADMIN can update any event.
+- ORGANIZER can update only owned events.
+- STUDENT receives 403 Forbidden.
+- Another organizer's event returns 404 Not Found.
+
+## Session Authorization
+
+Endpoint:
+
+PATCH /api/events/:id/sessions/:sessionId
+
+The API verifies:
+- Parent event exists.
+- Session exists.
+- Session belongs to the requested event.
+- User has permission to update the parent event.
+
+## HTTP Status Codes
+
+- 200: Successful request.
+- 401: Authentication required.
+- 403: Authenticated user lacks permission.
+- 404: Resource not found or ownership is hidden.
+
+## Security
+
+Authorization is enforced in both:
+- EventPolicyGuard
+- EventsService
+
+This prevents unauthorized access through HTTP routes
+and direct service calls.
