@@ -1,3 +1,4 @@
+
 import { Role } from '../common/enums/role.enum.js';
 
 export interface AuthUser {
@@ -17,6 +18,9 @@ export interface Event {
 
   // Authenticated event owner
   createdBy: string;
+
+  // Uploaded event poster filename
+  posterUrl?: string;
 }
 
 export interface EventSession {
@@ -28,7 +32,10 @@ export interface EventSession {
   room: string;
 }
 
-export type CreateEventInput = Omit<Event, 'id' | 'createdBy'>;
+export type CreateEventInput = Omit<
+  Event,
+  'id' | 'createdBy'
+>;
 
 export type UpdateEventInput = Partial<
   Omit<Event, 'id' | 'createdBy'>

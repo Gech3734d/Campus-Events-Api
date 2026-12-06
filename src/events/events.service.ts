@@ -1,3 +1,4 @@
+
 import {
   Injectable,
   NotFoundException,
@@ -15,6 +16,7 @@ import {
 
 import { EventPolicy } from './policies/event.policy.js';
 import { Role } from '../common/enums/role.enum.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 
 @Injectable()
 export class EventsService {
@@ -70,6 +72,7 @@ export class EventsService {
 
   constructor(
     private readonly eventPolicy: EventPolicy,
+    private readonly notificationsService: NotificationsService,
   ) {}
 
   // ==========================================
@@ -99,19 +102,16 @@ export class EventsService {
   // ==========================================
 
   findAll(user: AuthUser): Event[] {
-    // ADMIN can view all events.
     if (user.role === Role.ADMIN) {
       return [...this.events];
     }
 
-    // ORGANIZER can view only owned events.
     if (user.role === Role.ORGANIZER) {
       return this.events.filter(
         (event) => event.createdBy === user.userId,
       );
     }
 
-    // STUDENT can view published events only.
     if (user.role === Role.STUDENT) {
       return this.events.filter(
         (event) => event.isPublished,
@@ -137,14 +137,12 @@ export class EventsService {
       throw new NotFoundException('Event not found');
     }
 
-    // ADMIN can view sessions under any event.
     if (user.role === Role.ADMIN) {
       return this.sessions.filter(
         (session) => session.eventId === eventId,
       );
     }
 
-    // ORGANIZER can access sessions under own events.
     if (user.role === Role.ORGANIZER) {
       if (event.createdBy !== user.userId) {
         throw new NotFoundException('Event not found');
@@ -155,7 +153,6 @@ export class EventsService {
       );
     }
 
-    // STUDENT can view sessions under published events.
     if (user.role === Role.STUDENT) {
       if (!event.isPublished) {
         throw new NotFoundException('Event not found');
@@ -179,7 +176,6 @@ export class EventsService {
     user: AuthUser,
     data: CreateEventInput,
   ): Event {
-    // Only ADMIN and ORGANIZER can create events.
     if (
       user.role !== Role.ADMIN &&
       user.role !== Role.ORGANIZER
@@ -197,12 +193,16 @@ export class EventsService {
       eventDate: data.eventDate,
       category: data.category,
       isPublished: data.isPublished ?? false,
-
-      // Never trust owner ID from request body.
       createdBy: user.userId,
     };
 
+    // Save event before sending notifications.
     this.events.push(event);
+
+    // Notify students only when the event is published.
+    if (event.isPublished) {
+      this.notificationsService.notifyNewEvent(event);
+    }
 
     return event;
   }
@@ -222,13 +222,14 @@ export class EventsService {
       throw new NotFoundException('Event not found');
     }
 
-    // Verify role and ownership.
     this.eventPolicy.assertCanUpdateEvent(
       user,
       event,
     );
 
-    // Update only allowed properties.
+    // Store previous publication status.
+    const wasPublished = event.isPublished;
+
     if (data.title !== undefined) {
       event.title = data.title;
     }
@@ -253,6 +254,15 @@ export class EventsService {
       event.isPublished = data.isPublished;
     }
 
+    // Notify students based on publication changes.
+    if (wasPublished && !event.isPublished) {
+      this.notificationsService.notifyEventCancelled(event);
+    } else if (!wasPublished && event.isPublished) {
+      this.notificationsService.notifyNewEvent(event);
+    } else if (wasPublished && event.isPublished) {
+      this.notificationsService.notifyEventUpdated(event);
+    }
+
     return event;
   }
 
@@ -271,7 +281,6 @@ export class EventsService {
       throw new NotFoundException('Event not found');
     }
 
-    // ADMIN or owning ORGANIZER only.
     this.eventPolicy.assertCanUpdateEvent(
       user,
       event,
@@ -301,39 +310,28 @@ export class EventsService {
     user: AuthUser,
     data: UpdateSessionInput,
   ): EventSession {
-    // STEP 1: Find parent event.
     const event = this.findById(eventId);
 
     if (!event) {
-      throw new NotFoundException(
-        'Event not found',
-      );
+      throw new NotFoundException('Event not found');
     }
 
-    // STEP 2: Find session.
     const session = this.findSessionById(sessionId);
 
     if (!session) {
-      throw new NotFoundException(
-        'Session not found',
-      );
+      throw new NotFoundException('Session not found');
     }
 
-    // STEP 3: Verify session-parent relationship.
     if (session.eventId !== event.id) {
-      throw new NotFoundException(
-        'Session not found',
-      );
+      throw new NotFoundException('Session not found');
     }
 
-    // STEP 4: Check authorization.
     this.eventPolicy.assertCanUpdateSession(
       user,
       event,
       session,
     );
 
-    // STEP 5: Update allowed fields.
     if (data.title !== undefined) {
       session.title = data.title;
     }
@@ -351,5 +349,72 @@ export class EventsService {
     }
 
     return session;
+  }
+
+  // ==========================================
+  // 9. CHECK POSTER UPLOAD PERMISSION
+  // ==========================================
+
+  assertCanUploadPoster(
+    eventId: string,
+    user: AuthUser,
+  ): Event {
+    const event = this.findById(eventId);
+
+    if (!event) {
+      throw new NotFoundException('Event not found');
+    }
+
+    this.eventPolicy.assertCanUpdateEvent(
+      user,
+      event,
+    );
+
+    return event;
+  }
+
+  // ==========================================
+  // 10. SAVE POSTER FILENAME
+  // ==========================================
+
+  setPoster(
+    eventId: string,
+    user: AuthUser,
+    posterUrl: string,
+  ): Event {
+    const event = this.assertCanUploadPoster(
+      eventId,
+      user,
+    );
+
+    event.posterUrl = posterUrl;
+
+    return event;
+  }
+
+  // ==========================================
+  // 11. GET POSTER WITH READ PERMISSION
+  // ==========================================
+
+  getPosterEvent(
+    eventId: string,
+    user: AuthUser,
+  ): Event {
+    const event = this.findById(eventId);
+
+    if (
+      !event ||
+      !this.eventPolicy.canRead(user, event)
+    ) {
+      throw new NotFoundException('Event not found');
+    }
+
+    if (!event.posterUrl) {
+      throw new NotFoundException(
+        'Event poster not found',
+      );
+    }
+
+    return event;
   }
 }

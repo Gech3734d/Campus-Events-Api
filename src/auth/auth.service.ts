@@ -1,11 +1,14 @@
+
 import {
   ConflictException,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
+import { MailService } from '../mail/mail.service.js';
 import * as argon2 from 'argon2';
 
 import {
@@ -15,14 +18,16 @@ import {
 
 import { RegisterDto } from './dto/register.dto.js';
 import { LoginDto } from './dto/login.dto.js';
-import { Role } from '../common/enums/role.enum.js';
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private readonly users: UsersService,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
+    private readonly mailService: MailService,
   ) {}
 
   // REGISTER
@@ -44,6 +49,19 @@ export class AuthService {
     email: dto.email,
     passwordHash,
   });
+
+  // Send welcome email
+  try {
+    await this.mailService.sendWelcomeEmail(
+      user.email,
+      'Campus Events User',
+    );
+  } catch (error) {
+    this.logger.error(
+      `Welcome email failed for ${user.email}`,
+      error instanceof Error ? error.stack : String(error),
+    );
+  }
 
   return {
     id: user.id,
