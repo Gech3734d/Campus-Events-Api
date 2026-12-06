@@ -1,0 +1,15 @@
+@baseUrl = http://localhost:3000/api
+@token = YOUR_ACCESS_TOKEN
+@eventId = evt-101
+
+### Upload Event Poster
+POST {{baseUrl}}/events/{{eventId}}/poster
+Authorization: Bearer {{token}}
+Content-Type: multipart/form-data; boundary=MyBoundary
+
+--MyBoundary
+Content-Disposition: form-data; name="file"; filename="poster.jpg"
+Content-Type: image/jpeg
+
+< ./poster.jpg>
+--MyBoundary--
